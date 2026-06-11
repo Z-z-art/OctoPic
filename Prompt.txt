@@ -1,0 +1,153 @@
+阶段1：
+你是一位产品经理兼技术架构师。请为D:\System\OctoPic项目撰写一份详细的需求文档（PRD）。
+
+项目目标：用户上传 PDF 或 Word 文档，后端自动提取所有图片，并在 Web 端展示、下载。
+
+要求：
+1. 包含以下章节：
+   - 项目背景与目标（简写）
+   - 用户角色（访客和用户，访客使用该网站不保存历史记录，已经注册并登录的用户使用该网站则保留历史记录，下次可以直接点击历史记录直接在缓存返回历史结果）
+   - 核心功能流程（上传 → 异步处理 → 轮询 → 展示 → 下载）
+   - 详细功能需求（支持格式、文件大小限制、图片顺序、打包下载）
+   - 非功能需求（响应时间、错误处理、扩展性预留）
+   - 未来可扩展点（小程序复用 API、支持更多文档格式、支持图片、文档解析多功能（如提取图片中的其他信息））
+
+2. 使用 Markdown 格式，保存为 D:/System/OctoPi/cdocs/requirements/PRD.md。
+
+3. 不需要写代码，只写文档。
+
+阶段2：
+基于阶段1生成的 PRD，请设计数据库表结构。
+
+技术选型：MySQL 8.0
+
+需要设计的表：
+- tasks（任务表）
+- images（图片表）
+
+要求：
+1. 在文档中写出完整的 SQL DDL（CREATE TABLE 语句），包括字段类型、约束、索引建议。
+2. 额外增加一章“设计决策说明”，解释为什么这样设计（例如为什么 tasks 表用 UUID 作为业务主键、为什么 images 表要记录 order_index）。
+3. 文档保存为 docs/database/PRINCIPLE.md（原理文档）。
+4. 同时创建 docs/database/IMPLEMENTATION.md 的空模板，内容仅为“待补充 SQL 迁移脚本”。
+
+阶段3：
+现在开始创建项目代码骨架和文档体系。请严格遵循以下要求：
+
+【项目结构】
+backend/
+frontend/
+docs/
+├── OVERVIEW.md          # 总览文档（架构、技术栈、目录树、启动说明）
+├── backend/
+│   ├── PRINCIPLE.md     # 后端原理文档（数据流、异步设计、错误处理策略）
+│   └── IMPLEMENTATION.md # 后端实现文档（初始为空，待填充）
+├── frontend/
+│   ├── PRINCIPLE.md     # 前端原理文档（状态管理、轮询逻辑、画廊组件设计）
+│   └── IMPLEMENTATION.md # 前端实现文档（初始为空）
+└── database/
+    ├── PRINCIPLE.md     # 已有（阶段2生成）
+    └── IMPLEMENTATION.md # 待填充
+
+【必须执行的操作】
+1. 创建上述目录和空白文档文件（对于已有文档，请保留阶段2的内容）。
+2. 生成后端骨架：
+   - 使用 FastAPI，包含一个简单的健康检查接口 GET /ping
+   - 配置 SQLAlchemy，连接 MySQL（可以使用环境变量或 .env 示例）
+   - 生成 requirements.txt
+3. 生成前端骨架：
+   - Vue 3 + Vite + Element Plus
+   - 包含一个空白的 App.vue 和首页路由
+   - 生成 package.json
+4. 编写 docs/readme.md，内容需包括：
+   - 项目根目录树（基于刚刚生成的实际结构）
+   - 技术栈列表
+   - 环境变量说明（例如 DATABASE_URL, REDIS_URL 即使未完全集成也先占位）
+   - 如何启动后端和前端
+   - 文档体系介绍（说明有 PRINCIPLE 和 IMPLEMENTATION 的分类）
+
+注意：此时不要求实现具体业务逻辑（上传、提取等），只搭骨架。
+
+阶段4：
+基于现有骨架，实现后端核心功能。请遵循之前约定的文档同步规则（任何函数新增/修改必须同步更新 docs/backend/IMPLEMENTATION.md 中的文件路径和行号）。
+
+【需要实现的功能】
+1. 文件上传接口 POST /api/upload：
+   - 接收 .pdf 或 .docx，最大 50MB
+   - 生成 UUID 作为 task_id
+   - 将任务写入 MySQL tasks 表，状态为 pending
+   - 将文件保存到临时目录（例如 ./uploads/temp/）
+   - 触发后台任务处理（使用 FastAPI 的 BackgroundTasks 或 Celery，先用 BackgroundTasks 简化）
+   - 立即返回 {"task_id": "xxx"}
+
+2. 后台任务处理函数：
+   - 从临时目录读取文件
+   - 根据扩展名调用相应的提取服务：
+     - PDF：使用 PyMuPDF (fitz) 的 `get_page_images()` 提取图片
+     - DOCX：使用 python-docx 读取内嵌图片
+   - 保存图片到 ./uploads/images/{task_id}/ 目录，按顺序命名如 001.png, 002.jpg
+   - 将图片信息（url, order_index）写入 MySQL images 表
+   - 更新 tasks 状态为 completed 或 failed
+
+3. 查询接口 GET /api/task/{task_id}：
+   - 从 tasks 表查询状态
+   - 若 status=completed，则查询 images 表返回图片列表
+   - 返回 JSON
+
+4. 错误处理：
+   - 文件类型不支持 → 状态 failed，原因“不支持的文件类型”
+   - 文档加密或损坏 → 状态 failed，原因“文档解析失败”
+   - 没有图片 → 状态 completed，images 为空列表
+
+【要求】
+- 代码文件放在 backend/app/ 下，合理划分 api/, services/, models/, schemas/, tasks/ 等目录。
+- 提供 .env.example 文件，说明数据库连接串。
+- 完成后，**必须更新 docs/backend/IMPLEMENTATION.md**，按照示例格式列出每个函数所在文件及精确行号。
+- 同时更新 docs/backend/PRINCIPLE.md，补充异步处理流程的说明。
+
+请开始实现，并输出所有新增/修改的文件内容，最后单独输出更新后的 IMPLEMENTATION.md 的内容。
+
+阶段5：
+请实现前端 Vue 3 页面，与后端 API 对接。同样需要同步更新 docs/frontend/IMPLEMENTATION.md。
+用D:\System\OctoPic\Logo.png的图片在网站放入logo并且该工具名称叫做章鱼图析
+【功能要求】
+1. 首页（/）：
+   - 使用 Element Plus 的 el-upload 组件，支持拖拽上传
+   - 限制文件类型 .pdf, .docx，大小 ≤ 50MB
+   - 上传时显示进度（使用 axios 的 onUploadProgress 或 el-upload 自带）
+   - 上传成功后获取 task_id，跳转到结果页 /result?task_id=xxx
+
+2. 结果页（/result/:taskId）：
+   - 轮询 GET /api/task/{taskId}，间隔 2 秒，直到 status 为 completed 或 failed
+   - 轮询期间显示“处理中”加载动画
+   - 若失败，显示错误原因
+   - 若成功，以画廊形式（例如 Element Plus 的 el-image 或 el-card 网格）展示所有图片
+   - 每张图片下方提供下载按钮（调用后端 GET /api/image/{image_id} 或直接使用图片 URL 下载）
+   - 提供“打包下载所有图片”按钮，前端使用 JSZip + FileSaver.js 生成 zip 并下载
+
+3. 状态管理：
+   - 使用 Pinia 管理当前任务状态和图片列表
+
+4. 路由：
+   - 使用 Vue Router，配置 / 和 /result/:taskId
+
+【文档要求】
+- 完成代码后，更新 docs/frontend/IMPLEMENTATION.md，记录每个组件/函数所在文件及行号。
+- 更新 docs/frontend/PRINCIPLE.md，说明轮询策略、打包下载逻辑。
+
+请输出完整的前端代码结构和关键文件内容到对应的目录或文件。
+
+阶段6：
+最终核对与文档同步
+请全面检查项目中的所有实现文档（IMPLEMENTATION.md）是否与当前代码一致。
+
+具体要求：
+1. 对于后端：扫描 backend/app/ 下所有 .py 文件，提取所有函数/类，并与 docs/backend/IMPLEMENTATION.md 中的记录逐条比对。
+   - 找出文档中存在但代码中已删除的函数
+   - 找出代码中存在但文档未记录的函数
+   - 检查记录的行号范围是否与实际代码行号匹配（误差 ≤ 2 行可接受）
+2. 对于前端：同样检查 frontend/src/ 下所有 .vue/.ts/.js 文件中的关键函数/组件。
+3. 输出一份“文档一致性报告”，列出所有不一致之处。
+4. 根据报告，自动修正 IMPLEMENTATION.md 中的内容，确保文档反映最新代码。
+
+执行完后，请输出修正后的 IMPLEMENTATION.md 片段（仅展示有变化的部分）。
